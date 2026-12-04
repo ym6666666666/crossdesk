@@ -33,6 +33,14 @@ jobs:
           git apply -v 0002-wire-and-brand.patch
           git status --short
 
+      - name: Cache xmake packages
+        uses: actions/cache@v4
+        with:
+          path: D:\xmake_global\.xmake\packages
+          key: ssremote-xmake-${{ runner.os }}-${{ hashFiles('xmake.lua', 'apps/**/xmake.lua', 'xmake/packages/**/xmake.lua') }}
+          restore-keys: |
+            ssremote-xmake-${{ runner.os }}-
+
       - name: Ensure minimum Xmake version
         uses: ./.github/actions/ensure-xmake
         with:
@@ -41,18 +49,32 @@ jobs:
       - name: Configure and build
         shell: pwsh
         run: |
-          xmake f -v -p windows -a x64 -m release --CROSSDESK_VERSION=$env:VERSION_NUM --CROSSDESK_PORTABLE=true --USE_CUDA=false -y
+          $log = Join-Path $env:GITHUB_WORKSPACE 'build.log'
+          xmake f -v -p windows -a x64 -m release --CROSSDESK_VERSION=$env:VERSION_NUM --CROSSDESK_PORTABLE=true --USE_CUDA=false -y *>&1 | Tee-Object -FilePath $log -Append
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          xmake b -vy crossdesk
+          xmake b -vy crossdesk *>&1 | Tee-Object -FilePath $log -Append
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Package portable zip
         shell: pwsh
         run: |
-          ./apps/desktop/scripts/windows/pkg.ps1 -Version $env:VERSION_NUM -Arch x64 -Portable
+          $log = Join-Path $env:GITHUB_WORKSPACE 'build.log'
+          ./apps/desktop/scripts/windows/pkg.ps1 -Version $env:VERSION_NUM -Arch x64 -Portable *>&1 | Tee-Object -FilePath $log -Append
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Collect failure log
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -f build.log ]; then echo "no build.log produced" > build.log; fi
+          tail -c 400000 build.log > build-tail.log
+          tag="fail-$(date -u +%Y%m%d-%H%M%S)"
+          gh release create "$tag" build-tail.log --repo "$GITHUB_REPOSITORY" --title "build failure $tag" --notes "auto-collected build log tail" || true
+
       - name: Upload artifact
+        if: success()
         uses: actions/upload-artifact@v6
         with:
           name: ssremote-win-x64-portable
@@ -60,6 +82,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish release asset
+        if: success()
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
