@@ -27,7 +27,7 @@ jobs:
         run: |
           set -euo pipefail
           base64 -d .ci/ssremote-patches.b64 > ssremote-patches.tgz
-          echo "4436d9f0f63997890eef82499a452bd6b41897e8c508e5cbe1254e67551d9ea1  ssremote-patches.tgz" | sha256sum -c -
+          echo "e42fe60d5fe0c51223313e290deac2b1ce0829616ec3edd84e322cd0721c6939  ssremote-patches.tgz" | sha256sum -c -
           tar xzf ssremote-patches.tgz
           git apply -v 0001-virtual-keyboard.patch
           git apply -v 0002-wire-and-brand.patch
