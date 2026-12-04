@@ -1,0 +1,72 @@
+name: SS远程 Windows
+
+on:
+  push:
+    branches: [ ssremote ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: Build windows x64 portable
+    runs-on: windows-2022
+    env:
+      XMAKE_GLOBALDIR: D:\xmake_global
+      VERSION_NUM: "1.7.7"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Initialize submodules
+        run: git submodule update --init --recursive
+
+      - name: Apply SS远程 patches
+        shell: bash
+        run: |
+          set -euo pipefail
+          base64 -d .ci/ssremote-patches.b64 > ssremote-patches.tgz
+          echo "4436d9f0f63997890eef82499a452bd6b41897e8c508e5cbe1254e67551d9ea1  ssremote-patches.tgz" | sha256sum -c -
+          tar xzf ssremote-patches.tgz
+          git apply -v 0001-virtual-keyboard.patch
+          git apply -v 0002-wire-and-brand.patch
+          git status --short
+
+      - name: Ensure minimum Xmake version
+        uses: ./.github/actions/ensure-xmake
+        with:
+          minimum-version: "3.1.1"
+
+      - name: Configure and build
+        shell: pwsh
+        run: |
+          xmake f -v -p windows -a x64 -m release --CROSSDESK_VERSION=$env:VERSION_NUM --CROSSDESK_PORTABLE=true --USE_CUDA=false -y
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          xmake b -vy crossdesk
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package portable zip
+        shell: pwsh
+        run: |
+          ./apps/desktop/scripts/windows/pkg.ps1 -Version $env:VERSION_NUM -Arch x64 -Portable
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: ssremote-win-x64-portable
+          path: apps/desktop/scripts/windows/crossdesk-win-x64-portable-${{ env.VERSION_NUM }}.zip
+          if-no-files-found: error
+
+      - name: Publish release asset
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="ssremote-$(date -u +%Y%m%d-%H%M)"
+          gh release create "$tag" apps/desktop/scripts/windows/crossdesk-win-x64-portable-*.zip \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "SS远程 品牌版" \
+            --notes "便携版，内置紫黑 60% 虚拟键盘（品牌版）。源码 $GITHUB_SHA"
